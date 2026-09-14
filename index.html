@@ -172,8 +172,9 @@
 
 		/* ── Installer ──────────────────────────────────────────────────────────── */
 		/* Meme plaque en creux que "Plein ecran" : c'est une action secondaire de meme rang,
-		   pas une offre a pousser. Le bouton reste cache tant que le navigateur n'a pas dit
-		   lui-meme que la page est installable -- voir le script. */
+		   pas une offre a pousser. Le bouton est TOUJOURS visible -- ce qui change selon le
+		   navigateur, c'est ce qu'il fait au clic (installer, ou expliquer comment). Voir le
+		   script pour le detail, et pourquoi il disparait une fois le jeu installe. */
 		#install {
 			font-family: var(--serif);
 			font-size: clamp(.78rem, 1.6vw, .92rem);
@@ -191,6 +192,23 @@
 		#install:hover { color: var(--ink); border-color: var(--gold); background: rgba(28,26,30,.9); }
 		#install:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 		#install[hidden] { display: none; }
+
+		/* La marche a suivre, revelee au clic quand le navigateur n'a pas d'API
+		   d'installation. Encadre a gauche plutot qu'en bloc centre : c'est une reponse
+		   a une question que le joueur vient de poser, pas une annonce. */
+		#howto {
+			max-width: 34rem;
+			margin: 0;
+			padding-left: .9rem;
+			border-left: 2px solid var(--rust);
+			font-family: system-ui, sans-serif;
+			font-size: .8rem;
+			line-height: 1.6;
+			text-align: left;
+			color: var(--ink);
+		}
+		#howto b { color: var(--gold-soft); font-weight: 600; }
+		#howto[hidden] { display: none; }
 
 		/* Une fois le jeu lancé, le porche disparaît : le bouton se replie dans un coin, en
 		   retrait, pour rester atteignable sans manger de terrain de jeu. En HAUT À GAUCHE et
@@ -435,7 +453,9 @@
 
 	<button id="fs" type="button">Plein écran</button>
 
-	<button id="install" type="button" hidden>Installer le jeu</button>
+	<button id="install" type="button" aria-expanded="false" aria-controls="howto">Comment installer le jeu</button>
+
+	<p class="note" id="howto" hidden></p>
 
 	<div id="status" hidden>
 		<div id="bar"><i></i></div>
@@ -519,27 +539,102 @@
 	}
 
 	// ── Installer ─────────────────────────────────────────────────────────────────────
-	// Le build est exporte en PWA (progressive_web_app/* dans export_presets.web.cfg) : Godot
-	// produit un manifeste et un service worker, et le navigateur propose alors d'installer la
-	// page comme une application -- fenetre propre, icone, et jeu jouable hors ligne une fois
-	// les ~Mo de .wasm/.pck en cache.
+	// Le build est exporte en PWA (progressive_web_app/* dans export_presets.web.cfg) :
+	// installee, la page devient une application -- fenetre propre, icone, et jeu jouable
+	// hors ligne une fois les ~88 Mo en cache.
 	//
-	// Le bouton n'est PAS affiche d'office : `beforeinstallprompt` n'arrive que si le
-	// navigateur juge la page installable (manifeste valide, service worker actif, https) ET
-	// qu'elle ne l'est pas deja. Un bouton visible par defaut serait donc un bouton mort la
-	// moitie du temps. On le revele quand l'evenement tombe, pas avant.
+	// POURQUOI LE BOUTON EST TOUJOURS VISIBLE. Il ne l'etait pas : il n'apparaissait que
+	// si le navigateur emettait `beforeinstallprompt`. Constate sur le telephone de Jared,
+	// puis sur un autre navigateur du meme telephone : la moitie des navigateurs n'emettent
+	// jamais cet evenement (Firefox et Safari ne l'implementent pas, les navigateurs
+	// integres aux applications non plus), et ceux-la n'affichaient donc RIEN -- pas meme
+	// l'information que le jeu s'installe. Une fonction invisible n'existe pas.
+	//
+	// Le bouton ne ment pas pour autant : son libelle dit ce qu'il fait. Sans API, il
+	// s'appelle "Comment installer le jeu" et revele la marche a suivre du navigateur
+	// courant. Si l'evenement arrive -- il peut arriver APRES le chargement -- il devient
+	// "Installer le jeu" et installe en un clic.
 	var promptInstall = null;
+	var howto = document.getElementById('howto');
+
+	function dejaInstalle() {
+		return window.matchMedia('(display-mode: standalone)').matches
+			|| window.navigator.standalone === true;
+	}
+
+	// Le texte est choisi par reniflage d'agent utilisateur. C'est fragile par nature, et
+	// c'est acceptable ICI et seulement ici : on ne decide pas d'un comportement, on choisit
+	// une phrase. Le pire cas est une formulation generique, jamais une fonction cassee.
+	function marcheASuivre() {
+		var ua = navigator.userAgent;
+		var iOS = /iP(hone|ad|od)/.test(ua)
+			|| (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+		var android = /Android/.test(ua);
+		// Firefox sur iOS s'appelle FxiOS et reste WebKit : le test iOS passe avant.
+		var firefox = /Firefox|FxiOS/.test(ua);
+		var safariBureau = /Safari/.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua);
+
+		if (iOS) {
+			// Aucune API sur iOS, quel que soit le navigateur : tous sont WebKit.
+			return ['Sur iPhone et iPad, l\u2019installation passe par le navigateur : ',
+				'bouton Partager, puis \u00ab Sur l\u2019\u00e9cran d\u2019accueil \u00bb.'];
+		}
+		if (android) {
+			return ['Ouvre le menu du navigateur (les trois points), puis ',
+				'\u00ab Installer l\u2019application \u00bb ou \u00ab Ajouter \u00e0 l\u2019\u00e9cran d\u2019accueil \u00bb. ',
+				'Si rien n\u2019appara\u00eet, c\u2019est que la page a \u00e9t\u00e9 ouverte dans le navigateur int\u00e9gr\u00e9 ',
+				'd\u2019une autre application : rouvre-la dans Chrome.'];
+		}
+		if (firefox) {
+			// Firefox pour ordinateur a retire l'installation d'applications web en 2022.
+			// Le dire franchement vaut mieux qu'envoyer le joueur chercher un menu absent.
+			return ['Firefox pour ordinateur n\u2019installe pas les applications web. ',
+				'Ouvre cette page dans Chrome ou Edge pour installer le jeu \u2014 ',
+				'ou joue simplement ici, tout fonctionne pareil.'];
+		}
+		if (safariBureau) {
+			return ['Dans Safari : menu Fichier, puis \u00ab Ajouter au Dock \u00bb ',
+				'(macOS Sonoma ou plus r\u00e9cent).'];
+		}
+		return ['Cherche \u00ab Installer \u00bb dans le menu de ton navigateur, ',
+			'ou une ic\u00f4ne d\u2019installation \u00e0 droite de la barre d\u2019adresse.'];
+	}
+
+	function afficherMarcheASuivre() {
+		howto.textContent = marcheASuivre().join('');
+		howto.hidden = false;
+		inst.setAttribute('aria-expanded', 'true');
+	}
+
+	// Deja installe : proposer l'installation n'aurait aucun sens. C'est le seul cas ou le
+	// bouton disparait -- et il ne coute rien, la page etant alors ouverte DANS l'appli.
+	if (dejaInstalle()) {
+		inst.hidden = true;
+	}
 
 	window.addEventListener('beforeinstallprompt', function (e) {
 		// Sans preventDefault, Chrome affiche sa propre mini-infobar et ne nous laisse plus
 		// declencher le dialogue au moment qu'on choisit.
 		e.preventDefault();
 		promptInstall = e;
-		inst.hidden = false;
+		// L'evenement peut arriver apres le chargement : le bouton change alors de role en
+		// cours de route, et la marche a suivre affichee n'a plus lieu d'etre.
+		inst.textContent = 'Installer le jeu';
+		howto.hidden = true;
+		inst.setAttribute('aria-expanded', 'false');
 	});
 
 	inst.addEventListener('click', function () {
-		if (!promptInstall) { return; }
+		if (!promptInstall) {
+			// Deuxieme clic : on replie, comme n'importe quel panneau depliant.
+			if (!howto.hidden) {
+				howto.hidden = true;
+				inst.setAttribute('aria-expanded', 'false');
+				return;
+			}
+			afficherMarcheASuivre();
+			return;
+		}
 		var e = promptInstall;
 		// L'evenement n'est utilisable qu'UNE fois : on le lache tout de suite pour qu'un
 		// double-clic ne rejoue pas un prompt deja consomme (le navigateur leverait).
@@ -550,26 +645,11 @@
 		// un `beforeinstallprompt` a la visite suivante si la page reste installable.
 	});
 
-	// Deja installe : la page tourne dans sa propre fenetre, il n'y a plus rien a proposer.
-	// (Chrome n'enverrait de toute facon pas l'evenement, mais la regle vaut aussi pour iOS.)
 	window.addEventListener('appinstalled', function () {
 		inst.hidden = true;
+		howto.hidden = true;
 		promptInstall = null;
 	});
-
-	// iOS n'implemente pas `beforeinstallprompt` : Safari n'installe que par le menu Partager,
-	// et aucune API ne permet de l'ouvrir. Plutot qu'un bouton qui ne ferait rien, une phrase.
-	// Le test porte sur l'absence de la famille Chromium ET la presence du moteur Apple, parce
-	// que Chrome et Edge sur iOS sont WebKit sous le capot et se comportent comme Safari ici.
-	var estIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
-		|| (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-	var deja = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-	if (estIOS && !deja) {
-		var astuce = document.createElement('p');
-		astuce.className = 'note';
-		astuce.textContent = 'Pour l\u2019installer sur l\u2019\u00e9cran d\u2019accueil : Partager, puis \u00ab Sur l\u2019\u00e9cran d\u2019accueil \u00bb.';
-		inst.parentNode.insertBefore(astuce, inst.nextSibling);
-	}
 
 	function die(title, detail) {
 		status.hidden = true;
