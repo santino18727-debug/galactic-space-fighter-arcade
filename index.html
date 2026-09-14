@@ -170,6 +170,28 @@
 		#fs:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
 		#fs[hidden] { display: none; }
 
+		/* ── Installer ──────────────────────────────────────────────────────────── */
+		/* Meme plaque en creux que "Plein ecran" : c'est une action secondaire de meme rang,
+		   pas une offre a pousser. Le bouton reste cache tant que le navigateur n'a pas dit
+		   lui-meme que la page est installable -- voir le script. */
+		#install {
+			font-family: var(--serif);
+			font-size: clamp(.78rem, 1.6vw, .92rem);
+			font-weight: 600;
+			letter-spacing: .18em;
+			text-indent: .18em;
+			color: var(--gold-soft);
+			background: rgba(28,26,30,.72);
+			border: 1px solid var(--rust);
+			border-radius: 2px;
+			padding: .5rem 1.4rem;
+			cursor: pointer;
+			transition: color .2s ease, border-color .2s ease, background .2s ease;
+		}
+		#install:hover { color: var(--ink); border-color: var(--gold); background: rgba(28,26,30,.9); }
+		#install:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+		#install[hidden] { display: none; }
+
 		/* Une fois le jeu lancé, le porche disparaît : le bouton se replie dans un coin, en
 		   retrait, pour rester atteignable sans manger de terrain de jeu. En HAUT À GAUCHE et
 		   pas à droite : sur tactile, la colonne de droite porte les 4 boutons d'action
@@ -348,6 +370,7 @@
 	</style>
 	<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<link rel="manifest" href="index.manifest.json">
 
 </head>
 <body>
@@ -412,6 +435,8 @@
 
 	<button id="fs" type="button">Plein écran</button>
 
+	<button id="install" type="button" hidden>Installer le jeu</button>
+
 	<div id="status" hidden>
 		<div id="bar"><i></i></div>
 	</div>
@@ -431,7 +456,7 @@
 (function () {
 	'use strict';
 
-	var GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":48262168,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+	var GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":49589732,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 
 	var gate   = document.getElementById('gate');
 	var canvas = document.getElementById('canvas');
@@ -442,6 +467,7 @@
 	var fatal  = document.getElementById('fatal');
 	var note   = document.getElementById('note');
 	var fs     = document.getElementById('fs');
+	var inst   = document.getElementById('install');
 
 	// ── Plein écran ───────────────────────────────────────────────────────────────────
 	// Sur mobile, c'est ce qui récupère la barre d'adresse du navigateur : quelques dizaines
@@ -492,6 +518,59 @@
 		fs.hidden = true;
 	}
 
+	// ── Installer ─────────────────────────────────────────────────────────────────────
+	// Le build est exporte en PWA (progressive_web_app/* dans export_presets.web.cfg) : Godot
+	// produit un manifeste et un service worker, et le navigateur propose alors d'installer la
+	// page comme une application -- fenetre propre, icone, et jeu jouable hors ligne une fois
+	// les ~Mo de .wasm/.pck en cache.
+	//
+	// Le bouton n'est PAS affiche d'office : `beforeinstallprompt` n'arrive que si le
+	// navigateur juge la page installable (manifeste valide, service worker actif, https) ET
+	// qu'elle ne l'est pas deja. Un bouton visible par defaut serait donc un bouton mort la
+	// moitie du temps. On le revele quand l'evenement tombe, pas avant.
+	var promptInstall = null;
+
+	window.addEventListener('beforeinstallprompt', function (e) {
+		// Sans preventDefault, Chrome affiche sa propre mini-infobar et ne nous laisse plus
+		// declencher le dialogue au moment qu'on choisit.
+		e.preventDefault();
+		promptInstall = e;
+		inst.hidden = false;
+	});
+
+	inst.addEventListener('click', function () {
+		if (!promptInstall) { return; }
+		var e = promptInstall;
+		// L'evenement n'est utilisable qu'UNE fois : on le lache tout de suite pour qu'un
+		// double-clic ne rejoue pas un prompt deja consomme (le navigateur leverait).
+		promptInstall = null;
+		inst.hidden = true;
+		e.prompt();
+		// On ne fait rien du choix : refuser n'appelle aucun repli, et le navigateur renverra
+		// un `beforeinstallprompt` a la visite suivante si la page reste installable.
+	});
+
+	// Deja installe : la page tourne dans sa propre fenetre, il n'y a plus rien a proposer.
+	// (Chrome n'enverrait de toute facon pas l'evenement, mais la regle vaut aussi pour iOS.)
+	window.addEventListener('appinstalled', function () {
+		inst.hidden = true;
+		promptInstall = null;
+	});
+
+	// iOS n'implemente pas `beforeinstallprompt` : Safari n'installe que par le menu Partager,
+	// et aucune API ne permet de l'ouvrir. Plutot qu'un bouton qui ne ferait rien, une phrase.
+	// Le test porte sur l'absence de la famille Chromium ET la presence du moteur Apple, parce
+	// que Chrome et Edge sur iOS sont WebKit sous le capot et se comportent comme Safari ici.
+	var estIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
+		|| (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+	var deja = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+	if (estIOS && !deja) {
+		var astuce = document.createElement('p');
+		astuce.className = 'note';
+		astuce.textContent = 'Pour l\u2019installer sur l\u2019\u00e9cran d\u2019accueil : Partager, puis \u00ab Sur l\u2019\u00e9cran d\u2019accueil \u00bb.';
+		inst.parentNode.insertBefore(astuce, inst.nextSibling);
+	}
+
 	function die(title, detail) {
 		status.hidden = true;
 		play.hidden = true;
@@ -504,13 +583,16 @@
 		fatal.appendChild(document.createTextNode(detail));
 	}
 
-	// Visuel de titre — meme image que l'ecran-titre du jeu. Purement decoratif : s'il
-	// manque (copie CI ratee), la page reste lisible sur fond Suie, on ne casse rien.
+	// Visuel de titre — meme image que l'ecran-titre du jeu, en WebP (56 Ko contre
+	// 1,2 Mo en PNG : c'est le premier octet que telecharge un visiteur, avant meme
+	// d'avoir clique). Purement decoratif : s'il manque (copie ratee) ou si le
+	// navigateur ignore le WebP, `onload` ne part pas, la page reste lisible sur fond
+	// Suie et on ne casse rien -- exactement la meme degradation qu'avant.
 	var cover = new Image();
 	cover.onload = function () {
-		gate.style.setProperty('--cover', 'url("cover.png")');
+		gate.style.setProperty('--cover', 'url("cover.webp")');
 	};
-	cover.src = 'cover.png';
+	cover.src = 'cover.webp';
 
 	if (typeof Engine === 'undefined') {
 		die('Le moteur n\'a pas pu être chargé.',
@@ -550,6 +632,17 @@
 
 	var engine = new Engine(GODOT_CONFIG);
 	var started = false;
+
+	// Sans service worker enregistre, pas de manifeste installable et pas de hors-ligne : le
+	// nom du fichier arrive dans GODOT_CONFIG.serviceWorker, pose par l'export PWA. L'appel est
+	// idempotent (meme URL = meme enregistrement) et absent des builds non-PWA, d'ou les deux
+	// gardes. Un echec ici ne doit rien couter : la page reste parfaitement jouable en ligne.
+	if (GODOT_CONFIG.serviceWorker && typeof engine.installServiceWorker === 'function') {
+		try {
+			var swp = engine.installServiceWorker();
+			if (swp && swp.catch) { swp.catch(function () {}); }
+		} catch (e) { /* navigateur sans service worker, ou page servie en http */ }
+	}
 
 	play.addEventListener('click', function () {
 		if (started) { return; }

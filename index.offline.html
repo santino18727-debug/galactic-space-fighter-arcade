@@ -1,0 +1,168 @@
+<!--
+  Page affichee quand le reseau manque AVANT que le jeu soit en cache.
+
+  Godot en produit une par defaut des que progressive_web_app/enabled=true — fond
+  noir, police systeme, texte anglais ("You are offline. This application requires
+  an Internet connection to run for the first time."). Dans un jeu francais fait
+  pour un enfant, c'est un corps etranger : celle-ci la remplace, via
+  progressive_web_app/offline_page dans export_presets.web.cfg.
+
+  TROIS CONTRAINTES QUI EXPLIQUENT TOUT CE QUI SUIT. Cette page s'affiche
+  precisement quand le reseau ne repond pas, donc :
+
+    1. AUCUNE ressource externe. Pas de Cinzel depuis fonts.googleapis.com comme
+       dans shell.html : hors ligne, la requete echoue et le navigateur retombe
+       sur la pile de secours apres un delai d'attente. La pile commence quand
+       meme par 'Cinzel' — si le joueur a deja visite le site, la police est dans
+       le cache HTTP et rend ; sinon Georgia prend le relais, et l'esprit tient.
+    2. AUCUNE image. cover.webp n'est pas dans les listes de cache du service
+       worker (Godot les construit depuis ce qu'il exporte lui-meme, et ce fichier
+       est copie apres coup) : le decor est donc entierement en CSS, les memes
+       degrades que le porche sur le meme fond Suie.
+    3. Tout en un seul fichier, styles et script compris.
+
+  Tokens de couleur repris a l'identique de shell.html et d'arena.gd.
+-->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Hors ligne — Galactic Space Fighter</title>
+	<meta name="theme-color" content="#0B0908">
+	<style>
+		:root {
+			--void:      #0B0908;  /* Suie */
+			--iron:      #1C1A1E;  /* Fer noirci */
+			--gold:      #C99A4A;  /* Laiton profane */
+			--gold-soft: #DDBB78;  /* Laiton clair */
+			--ink:       #E6DFCE;  /* Os */
+			--ink-mute:  #958A78;  /* Cendre */
+			--amber:     #D8672E;  /* Braise */
+			--rust:      #6B4423;  /* Rouille */
+			--serif: 'Cinzel', 'Trajan Pro', Georgia, 'Times New Roman', serif;
+		}
+
+		* { box-sizing: border-box; }
+		html, body { height: 100%; }
+		body {
+			margin: 0;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 1.5rem;
+			padding: 2rem 1.25rem;
+			text-align: center;
+			color: var(--ink);
+			font-family: var(--serif);
+			background-color: var(--void);
+			/* Le meme ciel que le porche, mais sans l'illustration : deux degrades
+			   suffisent a ne pas laisser un rectangle noir nu. */
+			background-image:
+				radial-gradient(ellipse at 50% 28%, rgba(43,16,48,.55) 0%, transparent 62%),
+				linear-gradient(to bottom, rgba(11,9,8,.30) 0%, var(--void) 100%);
+			-webkit-font-smoothing: antialiased;
+		}
+
+		h1 {
+			margin: 0;
+			font-size: clamp(1.5rem, 5vw, 2.6rem);
+			font-weight: 800;
+			letter-spacing: .10em;
+			line-height: 1.1;
+			color: var(--gold-soft);
+			text-shadow: 0 2px 0 rgba(0,0,0,.9), 0 6px 18px rgba(0,0,0,.75);
+		}
+		h1 small {
+			display: block;
+			margin-top: .7rem;
+			font-size: clamp(.6rem, 1.6vw, .76rem);
+			font-weight: 600;
+			letter-spacing: .42em;
+			text-indent: .42em;
+			color: var(--ink-mute);
+		}
+
+		p {
+			max-width: 34rem;
+			margin: 0;
+			font-family: system-ui, sans-serif;
+			font-size: .92rem;
+			line-height: 1.65;
+			color: var(--ink);
+		}
+		p.second { font-size: .8rem; color: var(--ink-mute); }
+
+		/* Meme plaque de laiton que le bouton JOUER du porche : c'est l'action
+		   principale de cette page, elle doit avoir le meme poids visuel. */
+		button {
+			font-family: var(--serif);
+			font-size: clamp(.95rem, 2.2vw, 1.2rem);
+			font-weight: 800;
+			letter-spacing: .30em;
+			text-indent: .30em;
+			color: var(--void);
+			background: linear-gradient(180deg, var(--gold-soft) 0%, var(--gold) 55%, #9d7534 100%);
+			border: 1px solid var(--gold-soft);
+			border-radius: 2px;
+			padding: .9rem 2rem;
+			margin-top: .4rem;
+			cursor: pointer;
+			box-shadow: 0 0 0 1px rgba(0,0,0,.85), 0 4px 10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.28);
+			transition: transform .12s ease, filter .2s ease;
+		}
+		button:hover  { transform: translateY(-2px); filter: brightness(1.12); }
+		button:active { transform: translateY(0); }
+		button:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+
+		.sig {
+			font-family: system-ui, sans-serif;
+			font-size: .68rem;
+			color: #6B6255;
+			margin: 0;
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			*, *::before, *::after { transition-duration: .01ms !important; }
+		}
+	</style>
+</head>
+<body>
+
+	<h1>
+		Le réseau ne répond pas
+		<small>Reliquaire Corrompu</small>
+	</h1>
+
+	<p>
+		La première visite a besoin d'une connexion : c'est là que le jeu se télécharge.
+		Une fois chargé, il se lance sans réseau.
+	</p>
+
+	<button id="retry" type="button">Réessayer</button>
+
+	<p class="second">Cette page se rechargera d'elle-même dès que la connexion reviendra.</p>
+
+	<p class="sig">Un projet père-fils &mdash; lancé par Jared, codé par Eric.</p>
+
+<script>
+(function () {
+	'use strict';
+
+	document.getElementById('retry').addEventListener('click', function () {
+		window.location.reload();
+	});
+
+	// Le navigateur previent quand l'interface reseau revient. Ca evite au joueur
+	// de marteler le bouton : dans le cas le plus courant -- le wifi qui repart --
+	// la page se recharge toute seule. `online` ne garantit pas qu'Internet soit
+	// joignable (un portail captif l'emet aussi), d'ou le bouton qui reste la.
+	window.addEventListener('online', function () {
+		window.location.reload();
+	});
+})();
+</script>
+
+</body>
+</html>
