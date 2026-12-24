@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798058929|2841044';
+const CACHE_VERSION = '1798084578|2660036';
 /** @type {string} */
 const CACHE_PREFIX = 'Galactic Space F-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
