@@ -65,6 +65,8 @@
 
 		* { box-sizing: border-box; }
 		html, body { height: 100%; }
+		/* Au doigt : glisser vers le côté ferait « page précédente » dans Chrome sur Android. */
+		.tactile, .tactile body { overscroll-behavior: none; }
 		body {
 			margin: 0;
 			background: var(--void);
@@ -86,6 +88,7 @@
 			background: var(--void);
 			/* Sprites montes a l'echelle : on garde le trait net plutot que le flou du navigateur. */
 			image-rendering: pixelated;
+			touch-action: none;   /* les doigts sont au jeu : ni zoom ni defilement */
 		}
 		#canvas:focus { outline: none; }
 
@@ -375,7 +378,7 @@
 
 		/* ── Plein écran, une fois le jeu lancé ─────────────────────────────────── */
 		/* Le porche disparaît, le bouton se replie dans le coin EN HAUT À GAUCHE : sur tactile, la
-		   colonne de droite porte les 4 boutons d'action (touch_overlay.gd), s'y superposer volerait
+		   droite porte les 4 boutons d'action (touch_overlay.gd), s'y superposer volerait
 		   des appuis. Réduit à son icône : le libellé entier couvrait le titre des menus. */
 		#fs svg { display: none; width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2.5; }
 		#fs.is-corner {
@@ -402,6 +405,8 @@
 			#fs.is-corner { opacity: .6; pointer-events: auto; }
 			#fs.is-corner.is-full { display: none; }
 		}
+		/* Pendant le chargement aussi, où JOUER vient de le demander ; sa place reste, rien ne bouge. */
+		.tactile #fs.is-full { visibility: hidden; }
 		/* Téléphone allongé : sous la pause du jeu, sinon la toucher ouvrait le plein écran (rangerFs). */
 		@media (pointer: coarse) {
 			#fs.is-corner.is-band { top: var(--corner-top-band); }
@@ -505,7 +510,7 @@
 (function () {
 	'use strict';
 
-	var GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":80901932,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+	var GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":80909452,"index.wasm":37700666},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 
 	var gate   = document.getElementById('gate');
 	var canvas = document.getElementById('canvas');
@@ -516,6 +521,7 @@
 	var fatal  = document.getElementById('fatal');
 	var fs     = document.getElementById('fs');
 	var inst   = document.getElementById('install');
+	var tactile = document.documentElement.classList.contains('tactile');
 
 	// ── Plein écran ───────────────────────────────────────────────────────────────────
 	// Sur mobile, c'est ce qui récupère la barre d'adresse du navigateur : quelques dizaines
@@ -528,7 +534,7 @@
 	}
 
 	function majBoutonFs() {
-		fs.querySelector('span').textContent = fsActif() ? 'Quitter le plein écran' : 'Plein écran';
+		if (!tactile) { fs.querySelector('span').textContent = fsActif() ? 'Quitter le plein écran' : 'Plein écran'; }
 		fs.classList.toggle('is-full', fsActif());
 	}
 
@@ -555,14 +561,10 @@
 	window.addEventListener('resize', rangerFs);
 	rangerFs();
 
-	fs.addEventListener('click', function () {
-		if (fsActif()) {
-			(document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
-			return;
-		}
+	function pleinEcran() {
 		var el = document.documentElement;
 		var req = el.requestFullscreen || el.webkitRequestFullscreen;
-		if (!req) { return; }
+		if (!req || fsActif()) { return; }
 		// `.catch` : Safari/iOS rejette la promesse au lieu de lever, et un refus utilisateur
 		// ne doit pas remonter en erreur non capturée dans la console.
 		var p = req.call(el);
@@ -579,6 +581,14 @@
 				} catch (e) { /* non supporté : la garde d'orientation prend le relais */ }
 			}).catch(function () {});
 		}
+	}
+
+	fs.addEventListener('click', function () {
+		if (fsActif()) {
+			(document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+			return;
+		}
+		pleinEcran();
 	});
 
 	document.addEventListener('fullscreenchange', majBoutonFs);
@@ -588,6 +598,52 @@
 	// bouton qui ne fait rien, pas de bouton du tout.
 	if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) {
 		fs.hidden = true;
+	}
+
+	// ── Au doigt : rester dans le jeu ─────────────────────────────────────────────────
+	// Android prend pour « retour » tout geste parti du bord de l'écran, là où sont les pouces : la page
+	// se fermait en plein combat. Deux protections, remises en place à chaque appui sur le jeu :
+	//   - le plein écran, demandé par JOUER : tant que les barres du système sont cachées, ce geste
+	//     ne fait que les montrer. Sur Android seulement : l'iPad referme un plein écran dès qu'un doigt
+	//     glisse vers le bas, donc à chaque accroupissement. Il garde le bouton du coin ;
+	//   - une pile d'entrées d'historique, dont « retour » consomme une au lieu de quitter la page. Il va alors
+	//     au jeu, comme une touche : pause en combat, écran précédent dans les menus. À l'écran-titre il n'y a
+	//     plus rien avant : la pile est vidée d'un coup, et le « retour » suivant quitte vraiment.
+	// Une pile, et non une entrée reposée à chaque « retour » : Chrome saute toute entrée ajoutée sans un
+	// toucher (history_manipulation_intervention.md), et le second « retour » de suite quittait la page.
+	// Le plein écran perdu, ou la page cachée (appel, autre application), met aussi le combat en pause.
+	var enJeu = false;
+	var GARDES = 5;                 // retours de suite, sans toucher l'écran, avant de quitter pour de bon
+	var garde = history.state | 0;  // place dans la pile ; gardée par le navigateur si la page se recharge
+
+	function resterDansLeJeu() {
+		if (!tactile) { return; }
+		while (garde < GARDES) { history.pushState(++garde, ''); }
+		if (/Android/.test(navigator.userAgent)) { pleinEcran(); }
+	}
+	// Une touche, et non un appel de fonction : le jeu n'a aucun accès au JavaScript, et doit rester ainsi
+	// (tests/offline_privacy_test.gd). Lue par _page_key, dans scripts/arena.gd.
+	function touche(code) {
+		if (!enJeu) { return; }
+		['keydown', 'keyup'].forEach(function (type) {
+			canvas.dispatchEvent(new KeyboardEvent(type, { code: code, key: code }));
+		});
+	}
+	// Le jeu répond par le titre de la fenêtre (_sync_touch_controls), son seul moyen de parler à la page.
+	function enPartie() { return enJeu && / : en partie$/.test(document.title); }
+	if (tactile) {
+		canvas.addEventListener('pointerup', resterDansLeJeu);
+		window.addEventListener('popstate', function () {
+			var avant = garde;
+			garde = history.state | 0;
+			if (garde >= avant) { return; }                       // « suivant » : rien à faire
+			if (enPartie()) { touche('BrowserBack'); }
+			else if (garde) { history.go(-garde); }
+		});
+		document.addEventListener('visibilitychange', function () { if (document.hidden) { touche('Pause'); } });
+		['fullscreenchange', 'webkitfullscreenchange'].forEach(function (evenement) {
+			document.addEventListener(evenement, function () { if (!fsActif()) { touche('Pause'); } });
+		});
 	}
 
 	// ── Installer ─────────────────────────────────────────────────────────────────────
@@ -754,6 +810,7 @@
 	play.addEventListener('click', function () {
 		if (started) { return; }
 		started = true;
+		resterDansLeJeu();
 
 		play.disabled = true;
 		play.textContent = 'Chargement';
@@ -775,6 +832,7 @@
 				}
 			}
 		}).then(function () {
+			enJeu = true;
 			gate.classList.add('is-leaving');
 			// Le bouton plein écran SORT du porche avant que celui-ci ne disparaisse : sinon il
 			// serait emporté avec lui (`#gate[hidden]`) et deviendrait inatteignable une fois
